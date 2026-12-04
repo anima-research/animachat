@@ -215,6 +215,14 @@
         </div>
       </div>
     </v-main>
+
+    <v-snackbar
+      v-model="snackbar.show"
+      :color="snackbar.color"
+      :timeout="2500"
+    >
+      {{ snackbar.text }}
+    </v-snackbar>
   </v-app>
 </template>
 
@@ -229,6 +237,11 @@ const route = useRoute();
 const shareData = ref<any>(null);
 const isLoading = ref(true);
 const error = ref('');
+const snackbar = ref<{ show: boolean; text: string; color: 'success' | 'error' }>({
+  show: false,
+  text: '',
+  color: 'success'
+});
 const showTreeView = ref(false);
 const focusNodeId = ref<string | null>(null);
 const expandedNodes = ref<Set<string>>(new Set());
@@ -531,11 +544,16 @@ async function scrollToMessage(messageId: string) {
   }
 }
 
-function copyMessageLink(messageId: string) {
+async function copyMessageLink(messageId: string) {
   const url = new URL(window.location.href);
   url.hash = `message-${messageId}`;
-  navigator.clipboard.writeText(url.toString());
-  // TODO: Show toast notification
+  try {
+    await navigator.clipboard.writeText(url.toString());
+    snackbar.value = { show: true, text: 'Message link copied to clipboard', color: 'success' };
+  } catch (err) {
+    console.error('Failed to copy message link:', err);
+    snackbar.value = { show: true, text: 'Failed to copy message link', color: 'error' };
+  }
 }
 
 function focusOnNode(branchId: string) {
