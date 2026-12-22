@@ -10,6 +10,18 @@
       </v-card-title>
       
       <v-card-text>
+        <v-alert
+          v-if="errorMessage"
+          type="error"
+          variant="tonal"
+          density="compact"
+          closable
+          class="mb-4"
+          @click:close="errorMessage = ''"
+        >
+          {{ errorMessage }}
+        </v-alert>
+
         <div v-if="!shareUrl">
           <!-- Share options -->
           <v-radio-group v-model="shareType" class="mb-4">
@@ -137,6 +149,14 @@
       </v-card-actions>
     </v-card>
   </v-dialog>
+
+  <v-snackbar
+    v-model="snackbar.show"
+    :color="snackbar.color"
+    :timeout="3000"
+  >
+    {{ snackbar.text }}
+  </v-snackbar>
 </template>
 
 <script setup lang="ts">
@@ -165,6 +185,16 @@ const settings = ref({
 const expiresIn = ref(0);
 const shareUrl = ref('');
 const isLoading = ref(false);
+const errorMessage = ref('');
+const snackbar = ref<{ show: boolean; text: string; color: 'success' | 'error' }>({
+  show: false,
+  text: '',
+  color: 'success'
+});
+
+function showSnackbar(text: string, color: 'success' | 'error' = 'success') {
+  snackbar.value = { show: true, text, color };
+}
 
 const expirationOptions = [
   { title: 'Never', value: 0 },
@@ -178,6 +208,7 @@ const expirationOptions = [
 watch(() => props.modelValue, (isOpen) => {
   if (isOpen) {
     shareUrl.value = '';
+    errorMessage.value = '';
     settings.value = {
       allowDownload: true,
       showModelInfo: true,
@@ -192,6 +223,7 @@ async function createShare() {
   if (!props.conversation) return;
   
   isLoading.value = true;
+  errorMessage.value = '';
   try {
     const response = await api.post('/shares/create', {
       conversationId: props.conversation.id,
@@ -206,9 +238,10 @@ async function createShare() {
     });
     
     shareUrl.value = response.data.shareUrl;
-  } catch (error) {
+  } catch (error: any) {
     console.error('Failed to create share:', error);
-    // TODO: Show error toast
+    errorMessage.value = error?.response?.data?.error || 'Failed to create share link. Please try again.';
+    showSnackbar(errorMessage.value, 'error');
   } finally {
     isLoading.value = false;
   }
@@ -216,12 +249,17 @@ async function createShare() {
 
 function createNewShare() {
   shareUrl.value = '';
+  errorMessage.value = '';
 }
 
-function copyShareUrl() {
-  if (shareUrl.value) {
-    navigator.clipboard.writeText(shareUrl.value);
-    // TODO: Show success toast
+async function copyShareUrl() {
+  if (!shareUrl.value) return;
+  try {
+    await navigator.clipboard.writeText(shareUrl.value);
+    showSnackbar('Share link copied to clipboard', 'success');
+  } catch (error) {
+    console.error('Failed to copy share URL:', error);
+    showSnackbar('Failed to copy share link', 'error');
   }
 }
 

@@ -1,7 +1,14 @@
 import { Database } from '../database/index.js';
 import { ConfigLoader } from '../config/loader.js';
 import { ProviderProfile, ModelCost } from '../config/types.js';
-import { ApiKey } from '@deprecated-claude/shared';
+import type { ApiKey } from '@deprecated-claude/shared';
+
+function maskKeyTail(secret?: string): string {
+  if (!secret || secret.length < 8) {
+    return '****';
+  }
+  return `...${secret.slice(-4)}`;
+}
 
 export interface SelectedApiKey {
   source: 'user' | 'config';
@@ -66,9 +73,10 @@ export class ApiKeyManager {
     // Try to find a suitable system API key profile
     const profile = await this.configLoader.getBestProfile(provider, modelId, userGroup);
     if (profile) {
-      const keyInfo = 'apiKey' in profile.credentials
-        ? `API key ending in ...${profile.credentials.apiKey?.slice(-4)}`
-        : `AWS credentials (key ID ending ...${('accessKeyId' in profile.credentials ? (profile.credentials as any).accessKeyId?.slice(-4) : '****')})`;
+      const creds = profile.credentials as Record<string, any> | undefined;
+      const keyInfo = creds && 'apiKey' in creds
+        ? `API key ending in ${maskKeyTail(creds.apiKey)}`
+        : `AWS credentials (key ID ending ${maskKeyTail(creds?.accessKeyId)})`;
       console.log(`[ApiKeyManager] Found config profile: ${profile.id} with ${keyInfo}`);
       return {
         source: 'config',
@@ -82,8 +90,9 @@ export class ApiKeyManager {
     console.log('[ApiKeyManager] Falling back to environment variables');
     const envKey = this.getEnvApiKey(provider);
     if (envKey) {
-      const keyInfo = 'apiKey' in envKey.credentials
-        ? `API key ending in ...${envKey.credentials.apiKey?.slice(-4)}`
+      const creds = envKey.credentials as Record<string, any> | undefined;
+      const keyInfo = creds && 'apiKey' in creds
+        ? `API key ending in ${maskKeyTail(creds.apiKey)}`
         : `AWS credentials`;
       console.log(`[ApiKeyManager] Using environment variable ${keyInfo}`);
     } else {
@@ -192,6 +201,10 @@ export class ApiKeyManager {
       return;
     }
 
+    // Sanitize token counts before calculating costs
+    const safeInputTokens = Number.isFinite(inputTokens) && inputTokens > 0 ? inputTokens : 0;
+    const safeOutputTokens = Number.isFinite(outputTokens) && outputTokens > 0 ? outputTokens : 0;
+
     // Calculate costs
     let providerInputCost = 0;
     let providerOutputCost = 0;
@@ -203,13 +216,13 @@ export class ApiKeyManager {
       
       if (modelCost) {
         // Provider cost (what we pay)
-        providerInputCost = (inputTokens / 1_000_000) * modelCost.providerCost.inputTokensPerMillion;
-        providerOutputCost = (outputTokens / 1_000_000) * modelCost.providerCost.outputTokensPerMillion;
+        providerInputCost = (safeInputTokens / 1_000_000) * modelCost.providerCost.inputTokensPerMillion;
+        providerOutputCost = (safeOutputTokens / 1_000_000) * modelCost.providerCost.outputTokensPerMillion;
         
         // Billed cost (what user pays) - defaults to provider cost if not specified
         const billedRates = modelCost.billedCost || modelCost.providerCost;
-        billedInputCost = (inputTokens / 1_000_000) * billedRates.inputTokensPerMillion;
-        billedOutputCost = (outputTokens / 1_000_000) * billedRates.outputTokensPerMillion;
+        billedInputCost = (safeInputTokens / 1_000_000) * billedRates.inputTokensPerMillion;
+        billedOutputCost = (safeOutputTokens / 1_000_000) * billedRates.outputTokensPerMillion;
       }
     }
 
@@ -241,7 +254,7 @@ export class ApiKeyManager {
    * Get cost information for a specific model and profile
    */
   getCostForModel(profile: ProviderProfile, modelId: string): ModelCost | null {
-    if (!profile.modelCosts) {
+    if (!profile?.modelCosts) {
       return null;
     }
     
